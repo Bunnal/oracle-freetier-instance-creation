@@ -25,29 +25,60 @@ jobs:
           GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
           SELF_HOSTED_RUNNER_NAME: ${{ vars.SELF_HOSTED_RUNNER_NAME }}
           SELF_HOSTED_RUNNER_LABEL: ${{ vars.SELF_HOSTED_RUNNER_LABEL }}
-          RUNNER_NAME_FALLBACK: "bunal-ubuntu-24-lts"
+          RENDER_RUNNER_URL: ${{ vars.RENDER_RUNNER_URL }}
+          RUNNER_NAME_FALLBACK: "render-oci-runner"
           RUNNER_LABEL_FALLBACK: "self-hosted"
         run: |
           runner_name="${SELF_HOSTED_RUNNER_NAME:-$RUNNER_NAME_FALLBACK}"
           runner_label="${SELF_HOSTED_RUNNER_LABEL:-$RUNNER_LABEL_FALLBACK}"
 
-          if ! runners=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runners?per_page=100"); then
-            echo "::warning::Could not list self-hosted runners; using ubuntu-latest. Check the RUNNERS_TOKEN secret and its repository Administration: read permission."
+          check_runner() {
+            local runners runner_available
+            if ! runners=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runners?per_page=100"); then
+              echo "::warning::Could not list self-hosted runners; using ubuntu-latest. Check the RUNNERS_TOKEN secret and its repository Administration: read permission."
+              return 2
+            fi
+
+            if ! runner_available=$(jq -r \
+              --arg name "$runner_name" \
+              --arg label "$runner_label" \
+              'any((.runners // [])[]; .name == $name and .status == "online" and (.busy | not) and any((.labels // [])[]; .name == $label))' \
+              <<< "$runners"); then
+              echo "::warning::Failed to parse runner status response; using ubuntu-latest."
+              return 2
+            fi
+
+            [ "$runner_available" = "true" ]
+          }
+
+          if [ -n "${RENDER_RUNNER_URL:-}" ]; then
+            health_url="${RENDER_RUNNER_URL%/}/healthz"
+            echo "Waking Render runner at ${health_url}..."
+            curl -fsS --max-time 60 --retry 3 --retry-delay 5 "$health_url" || echo "::warning::Render wake-up ping did not return 200 yet; polling GitHub runner status anyway."
+
+            for attempt in $(seq 1 12); do
+              rc=0
+              check_runner || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                echo "Selected self-hosted runner: $runner_name (label: $runner_label)"
+                echo "runner=$runner_label" >> "$GITHUB_OUTPUT"
+                exit 0
+              elif [ "$rc" -eq 2 ]; then
+                echo "runner=ubuntu-latest" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "Waiting for runner '$runner_name' to come online (attempt ${attempt}/12)..."
+              sleep 10
+            done
+
+            echo "Self-hosted runner '$runner_name' did not come online in time; using ubuntu-latest."
             echo "runner=ubuntu-latest" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if ! runner_available=$(jq -r \
-            --arg name "$runner_name" \
-            --arg label "$runner_label" \
-            'any((.runners // [])[]; .name == $name and .status == "online" and (.busy | not) and any((.labels // [])[]; .name == $label))' \
-            <<< "$runners"); then
-            echo "::warning::Failed to parse runner status response; using ubuntu-latest."
-            echo "runner=ubuntu-latest" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$runner_available" = "true" ]; then
+          rc=0
+          check_runner || rc=$?
+          if [ "$rc" -eq 0 ]; then
             echo "Selected self-hosted runner: $runner_name (label: $runner_label)"
             echo "runner=$runner_label" >> "$GITHUB_OUTPUT"
           else
@@ -66,6 +97,7 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Python
+        if: needs.select-runner.outputs.runner == 'ubuntu-latest'
         uses: actions/setup-python@v6
         with:
           python-version: '3.11'
@@ -78,8 +110,12 @@ jobs:
           OCI_REGION: ap-singapore-2
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
         run: |
-          python3 -m pip install --user --break-system-packages oci-cli
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          if command -v oci >/dev/null 2>&1; then
+            echo "Using pre-installed OCI CLI: $(oci --version)"
+          else
+            python3 -m pip install --user --break-system-packages oci-cli
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          fi
           mkdir -p ~/.oci
           printf '%s' "$OCI_PRIVATE_KEY" > ~/.oci/oci_api_key.pem
           chmod 600 ~/.oci/oci_api_key.pem

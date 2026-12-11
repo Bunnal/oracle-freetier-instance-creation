@@ -69,13 +69,17 @@ Go to **Settings** → **Secrets and variables** → **Actions** → **Variables
 
 > Set this to `true` after your instance is created to stop the cron schedule.
 
-### 4. Configure Runner Selection
+### 4. Configure Runner Selection (Render Free Tier)
 
-The workflow checks whether the named self-hosted runner is online, idle, and has the configured label. If it is available, provisioning uses that label; otherwise it falls back to `ubuntu-latest`.
+The workflow wakes and selects a self-hosted GitHub Actions runner hosted on Render's Free Tier Web Service (`render.yaml` + `runner/Dockerfile`). If the runner is unavailable, it automatically falls back to `ubuntu-latest`.
 
-Add a self-hosted runner named `bunal-ubuntu-24-lts` in **Settings** → **Actions** → **Runners**. By default, the workflow checks for runner name `bunal-ubuntu-24-lts` and routes jobs using the default `self-hosted` label. If your runner uses a different name or a custom label, set the repository variables `SELF_HOSTED_RUNNER_NAME` and `SELF_HOSTED_RUNNER_LABEL` to match.
-
-Create a fine-grained personal access token with **Administration: read** access to this repository, then save it as the `RUNNERS_TOKEN` Actions secret. The workflow uses it to check runner availability; if the API check fails, it logs a warning and uses `ubuntu-latest`.
+1. **Create a Fine-Grained PAT for Render**: In GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, create a token scoped **only** to this repository with **Administration: Read and write**.
+2. **Deploy the Render Blueprint**: In Render Dashboard → **Blueprints → New Blueprint Instance**, connect this repository. Render reads `render.yaml` (`oci-github-runner`, Free plan, `singapore` region, pre-baked `oci-cli` + `gh` + `jq`). Paste your Fine-Grained PAT into `GITHUB_PAT` and click **Apply**.
+3. **Configure GitHub Variables & Secrets**:
+   - `RUNNERS_TOKEN` (secret): Fine-grained PAT with **Administration: read** to check runner availability.
+   - `RENDER_RUNNER_URL` (variable): Your Render service URL (e.g., `https://oci-github-runner.onrender.com`) so `select-runner` wakes the sleeping Free instance on demand.
+   - Optional overrides: `SELF_HOSTED_RUNNER_NAME` (default `render-oci-runner`) and `SELF_HOSTED_RUNNER_LABEL` (default `self-hosted`).
+4. **Remove old runners**: Delete any dead runner (e.g., `bunal-ubuntu-24-lts`) in **Settings → Actions → Runners**.
 
 ### 5. Trigger the Workflow
 

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: oci-github-runner
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./runner/Dockerfile
+    dockerContext: ./runner
+    healthCheckPath: /healthz
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - runner/**
+        - render.yaml
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: GITHUB_REPO
+        value: "Bunnal/oracle-freetier-instance-creation"
+      - key: RUNNER_NAME
+        value: "render-oci-runner"
+      - key: RUNNER_LABELS
+        value: "self-hosted,render"
+      - key: KEEPALIVE_MODE
+        value: "job_only"
+      - key: KEEPALIVE_INTERVAL_SECONDS
+        value: "480"
+      - key: GITHUB_PAT
+        sync: false
