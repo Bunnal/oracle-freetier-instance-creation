@@ -163,6 +163,8 @@ oci.env
 oci.env.bak
 oci_config
 *.pem
+*.key
+*.pub
 id_rsa*
 
 # CI / runtime artifacts
