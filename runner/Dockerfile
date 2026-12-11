@@ -26,7 +26,8 @@ RUN curl -fsSL -o /tmp/gh.tar.gz \
 # Pre-bake oci-cli in a dedicated virtualenv to prevent 512MB runtime OOM spikes
 RUN python3 -m venv /opt/oci-venv \
     && /opt/oci-venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/oci-venv/bin/pip install --no-cache-dir oci-cli
+    && /opt/oci-venv/bin/pip install --no-cache-dir oci-cli \
+    && ln -sf /opt/oci-venv/bin/oci /usr/local/bin/oci
 
 # Install GitHub Actions Runner (pinned version avoids build-time GitHub API rate limits)
 WORKDIR /opt/actions-runner

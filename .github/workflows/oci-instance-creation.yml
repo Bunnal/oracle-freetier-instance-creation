@@ -110,6 +110,10 @@ jobs:
           OCI_REGION: ap-singapore-2
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
         run: |
+          if [ -x /opt/oci-venv/bin/oci ]; then
+            export PATH="/opt/oci-venv/bin:$PATH"
+            echo "/opt/oci-venv/bin" >> "$GITHUB_PATH"
+          fi
           if command -v oci >/dev/null 2>&1; then
             echo "Using pre-installed OCI CLI: $(oci --version)"
           else
